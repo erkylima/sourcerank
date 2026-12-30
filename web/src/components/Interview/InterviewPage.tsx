@@ -8,6 +8,7 @@ import { Challenge } from '@/types'
 import { useUIStore } from '@/stores/useUIStore'
 import apiService from '@/services/api'
 import { executionService } from '@/services/execution.service'
+import evaluationService, { TestExample, EvalCase } from '@/services/evaluation.service'
 import '@/styles/Interview.css'
 
 interface InterviewPageProps {
@@ -45,9 +46,33 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
   const [language, setLanguage] = useState('python')
   const [logs, setLogs] = useState('')
   const [isExecuting, setIsExecuting] = useState(false)
+  const [examples, setExamples] = useState<TestExample[]>([])
+  const [stdin, setStdin] = useState('')
+  const [runs, setRuns] = useState<{ input: string; output: string; ok: boolean }[]>([])
+  const lastInputRef = useRef<string>('')
+  const logsRef = useRef<string>('')
+  // Avaliação (card separado no fim da coluna direita, como no mockup)
+  const [evaluation, setEvaluation] = useState<EvalCase[] | null>(null)
+  const [evaluating, setEvaluating] = useState(false)
+  const [evalError, setEvalError] = useState<string | null>(null)
+  const [selectedCase, setSelectedCase] = useState<number | null>(null)
 
   // Get current challenge from state
   const currentChallenge = challenges[currentChallengeIndex] || null
+
+  useEffect(() => {
+    setEvaluation(null)
+    setEvalError(null)
+    setSelectedCase(null)
+    if (!currentChallenge) {
+      setExamples([])
+      return
+    }
+    evaluationService
+      .fetchExamples(currentChallenge.id, 5)
+      .then(setExamples)
+      .catch(() => setExamples([]))
+  }, [currentChallenge?.id])
 
   // Load challenges AND recover/initialize current challenge
   useEffect(() => {
@@ -192,12 +217,16 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
       const handleLog = (logPayload: any) => {
         const message = logPayload.message || logPayload.data || ''
         console.log('[InterviewPage] 📝 Log received for execution', executionId, ':', message)
+        logsRef.current += message + '\n'
         setLogs((prev) => prev + message + '\n')
       }
 
       const handleCompleted = () => {
         console.log('[InterviewPage] ✅ Execution completed:', executionId)
         setIsExecuting(false)
+        const output = logsRef.current.trim()
+        const ok = !/erro|error|traceback|exception/i.test(output)
+        setRuns((prev) => [...prev.slice(-4), { input: lastInputRef.current, output, ok }])
 
         // Clean up listeners for this execution
         const listeners = executionListenersRef.current.get(executionId)
@@ -345,27 +374,46 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
     }
   }
 
-  const handleExecute = async () => {
+  const handleExecute = async (inputOverride?: string) => {
     if (!sessionId || !currentChallenge) return
     const now = Date.now()
     if (now - lastExecuteAtRef.current < 500) return
     lastExecuteAtRef.current = now
 
+    const input = inputOverride ?? stdin
+    lastInputRef.current = input
     setIsExecuting(true)
     setLogs('')
+    logsRef.current = ''
 
     try {
       const response = await apiService.runCode(
         language,
         currentCodeRef.current, // Use code from ref
         sessionId,
-        String(currentChallenge.id)
+        String(currentChallenge.id),
+        input
       )
       // O listener será registrado pelo useEffect principal via evento 'session-execution-started-{sessionId}'
       // Apenas dispara a execução e deixa o controle dos logs para o efeito
     } catch (err) {
       setLogs(`Erro: ${err}\n`)
       setIsExecuting(false)
+    }
+  }
+
+  const handleEvaluate = async () => {
+    if (!sessionId || !currentChallenge || evaluating) return
+    setEvaluating(true)
+    setEvalError(null)
+    setSelectedCase(null)
+    try {
+      const result = await evaluationService.evaluateChallenge(currentChallenge.id, sessionId)
+      setEvaluation(result)
+    } catch (err) {
+      setEvalError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setEvaluating(false)
     }
   }
 
@@ -384,7 +432,7 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
         </div>
       )}
 
-      <div className="main-content" style={{display: 'flex', flexDirection: 'column', height: '100vh', minHeight: 0, maxHeight: '100vh', flex: 1, overflow: 'hidden'}}>
+      <div className="main-content">
         <div className="header">
           <div className="role-info">
             <h1>{role === 'interviewer' ? 'Entrevistador' : 'Candidato'}</h1>
@@ -409,12 +457,12 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
             </select>
           </div>
           {showExecutionTerminal && (
-            <button onClick={handleExecute} disabled={isExecuting} className="btn-execute">
-              {isExecuting ? 'Executando...' : 'Executar'}
+            <button onClick={() => handleExecute()} disabled={isExecuting} className="btn-execute">
+              {isExecuting ? 'Executando...' : 'Executar · 1 run'}
             </button>
           )}
         </div>
-        <div className="main-content-vertical-split" style={{flex: 1, minHeight: 0, height: '100%', maxHeight: '100%', overflow: 'hidden'}}>
+        <div className="main-content-vertical-split">
           <div className="vertical-split-grid">
             <div className="vertical-split-code">
               {currentChallenge ? (
@@ -434,11 +482,116 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
             </div>
             <div className="vertical-split-right">
               <div className="vertical-split-challenge">
-                {currentChallenge && <ChallengeView challenge={currentChallenge} sessionId={sessionId} />}
+                {currentChallenge && (
+                  <ChallengeView
+                    challenge={currentChallenge}
+                    sessionId={sessionId}
+                    onEvaluate={handleEvaluate}
+                    evaluating={evaluating}
+                  />
+                )}
               </div>
+              {showExecutionTerminal && (
+                <div className="run-controls">
+                  <div className="hint">Executar roda com o input abaixo · Avaliar roda a massa inteira.</div>
+                  <label className="stdin-label">Input (stdin)</label>
+                  <textarea className="stdin" value={stdin} onChange={(e) => setStdin(e.target.value)} rows={1} />
+                  <div className="chips">
+                    {examples.slice(0, 5).map((ex, i) => (
+                      <button key={i} className="chip" onClick={() => handleExecute(ex.input)}>{ex.input}</button>
+                    ))}
+                  </div>
+                  {runs.map((r, i) => (
+                    <div key={i} className="rtab">
+                      <span className={`badge ${r.ok ? '' : 'bad'}`}>{r.ok ? 'ok' : 'erro'}</span>
+                      <span className="io">in: {r.input} → {r.output || '(sem saída)'}</span>
+                    </div>
+                  ))}
+                  <div className="tag">Execução manual</div>
+                </div>
+              )}
               <div className="vertical-split-terminal">
                 {showExecutionTerminal && <ExecutionTerminal logs={logs} isExecuting={isExecuting} />}
               </div>
+
+              {/* Card de avaliação — último item da coluna direita (como no mockup) */}
+              {evaluating && (
+                <div className="eval-skeleton">
+                  <span>Avaliando contra a massa de testes…</span>
+                  <div className="eval-skeleton-bar" />
+                </div>
+              )}
+              {evalError && (
+                <div className="eval-result">
+                  <span style={{ color: 'var(--danger, #e5484d)', fontSize: 13 }}>{evalError}</span>
+                </div>
+              )}
+              {evaluation && (() => {
+                const total = evaluation.length
+                const passed = evaluation.filter(c => c.passed).length
+                const pct = total ? Math.round((passed / total) * 100) : 0
+                const full = total > 0 && passed === total
+                const r = 26
+                const circ = 2 * Math.PI * r
+                const sel = selectedCase !== null ? evaluation[selectedCase] : null
+                return (
+                  <div className={`eval-result ${full ? 'full' : ''}`}>
+                    <div className="eval-title">Avaliação</div>
+                    <div className="eval-summary">
+                      <svg width="64" height="64" viewBox="0 0 64 64">
+                        <circle cx="32" cy="32" r={r} fill="none" stroke="var(--bg-tertiary)" strokeWidth="6" />
+                        <circle
+                          cx="32"
+                          cy="32"
+                          r={r}
+                          fill="none"
+                          stroke={full ? 'var(--success, #30a46c)' : 'var(--primary)'}
+                          strokeWidth="6"
+                          strokeLinecap="round"
+                          strokeDasharray={`${(pct / 100) * circ} ${circ}`}
+                          transform="rotate(-90 32 32)"
+                        />
+                        <text x="32" y="37" textAnchor="middle" className="eval-ring-text">{pct}%</text>
+                      </svg>
+                      <div className="eval-summary-text">
+                        <strong>{passed}/{total} casos · {pct}%</strong>
+                        <span>
+                          {full
+                            ? '🎉 Massa toda verde — implementação aprovada!'
+                            : 'Toque um ponto para inspecionar o caso'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="eval-dots">
+                      {evaluation.map((c, i) => (
+                        <button
+                          key={i}
+                          className={`eval-dot ${c.passed ? 'pass' : 'fail'}`}
+                          style={{ '--i': i } as React.CSSProperties}
+                          title={c.passed ? 'passou' : 'falhou'}
+                          onClick={() => setSelectedCase(i)}
+                        />
+                      ))}
+                    </div>
+                    {sel && (
+                      <div className="eval-case-detail">
+                        <div className="eval-case-field">
+                          <div className="label">Input</div>
+                          <pre>{sel.input || '(sem stdin)'}</pre>
+                        </div>
+                        <div className="eval-case-field">
+                          <div className="label">Esperado</div>
+                          <pre>{sel.expected}</pre>
+                        </div>
+                        <div className="eval-case-field">
+                          <div className="label">Obtido</div>
+                          <pre className={sel.passed ? '' : 'mismatch'}>{sel.actual}</pre>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
             </div>
           </div>
         </div>

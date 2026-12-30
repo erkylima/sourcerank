@@ -7,10 +7,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   plugins: [react()],
-  server: { 
+  server: {
     host: true,
     port: 5173,
     allowedHosts: ['erky-system.tail727ea5.ts.net'],
+    headers: { 'Cache-Control': 'no-store' },
   },
   resolve: {
     alias: {

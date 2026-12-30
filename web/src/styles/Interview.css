@@ -4,22 +4,18 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  max-height: 100vh;
-  height: 100vh;
   box-sizing: border-box;
   padding: 12px 12px 12px 12px;
-  overflow: auto;
+  overflow: visible;
 }
 
 .main-content-vertical-split {
   flex: 1 1 0%;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
   background: var(--bg-secondary);
   min-height: 0;
-  height: 100%;
-  max-height: 100%;
   padding: 8px;
   box-sizing: border-box;
 }
@@ -31,29 +27,25 @@
   gap: 8px;
   min-height: 0;
   width: 100%;
-  height: 100%;
-  max-height: 100%;
 }
 
 .vertical-split-code {
   min-width: 0;
   min-height: 0;
   flex: 1 1 0%;
-  height: 90%;
-  margin-bottom: 100px;
+  min-height: 340px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .vertical-split-right {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  height: 90%;
   min-height: 0;
   flex: 1 1 0%;
-  overflow: hidden;
+  overflow: visible;
   gap: 8px;
 }
 
@@ -131,7 +123,8 @@
 .interview-container {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  min-height: 100vh;
+  height: auto;
   background: var(--bg-secondary);
 }
 
@@ -168,7 +161,7 @@
 
 .interview-container > :last-child {
   flex: 1;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .session-header {
@@ -311,8 +304,8 @@
 /* Interview Page (Unified Component) */
 .interview-page {
   display: flex;
-  height: 100%;
-  overflow: hidden;
+  height: auto;
+  overflow: visible;
 }
 
 .interview-page .sidebar {
@@ -439,4 +432,129 @@
 .interview-page .btn-execute:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* Responsivo: empilha tudo e deixa a página rolar em telas estreitas */
+@media (max-width: 900px) {
+  .interview-container {
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .interview-container > :last-child {
+    overflow: visible;
+  }
+
+  .interview-page {
+    flex-direction: column;
+    height: auto;
+    overflow: visible;
+  }
+
+  .interview-page .sidebar {
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: none;
+    border-bottom: 1px solid var(--border-light);
+    overflow: visible;
+  }
+
+  .interview-page .sidebar > * {
+    flex: 0 0 auto;
+  }
+
+  .main-content {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .main-content-vertical-split {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .vertical-split-grid {
+    grid-template-columns: 1fr;
+    height: auto;
+    max-height: none;
+  }
+
+  .vertical-split-code {
+    height: auto;
+    min-height: 340px;
+    margin-bottom: 0;
+  }
+
+  .vertical-split-right {
+    height: auto;
+    overflow: visible;
+  }
+
+  .vertical-split-challenge {
+    height: auto;
+    overflow: visible;
+    border-bottom: none;
+  }
+
+  .vertical-split-terminal {
+    height: auto;
+    min-height: 200px;
+  }
+}
+
+/* Controles de execução manual (visão completa) */
+.run-controls {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.run-controls .hint { font-size: 12px; color: var(--text-secondary); }
+.run-controls .stdin-label { font-size: 11px; color: var(--text-secondary); text-transform: uppercase; font-weight: 600; }
+.run-controls .stdin {
+  width: 100%;
+  background: #1e1e1e;
+  color: #e6e6e6;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  padding: 8px;
+  font-family: monospace;
+  font-size: 13px;
+  resize: vertical;
+}
+.run-controls .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.run-controls .chip {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-light);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+.run-controls .rtab {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.run-controls .rtab .io { font-family: monospace; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-controls .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--success); color: #fff; }
+.run-controls .badge.bad { background: var(--danger); }
+.run-controls .tag {
+  align-self: flex-start;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
 }

@@ -27,8 +27,8 @@ export const apiService = {
     axiosInstance.post<Challenge>('/challenges', data),
 
   // Execução de código
-  runCode: (language: string, code: string, sessionId: string, challengeId: string) =>
-    axiosInstance.post('/executions', { language, code, sessionId, challengeId }),
+  runCode: (language: string, code: string, sessionId: string, challengeId: string, input?: string) =>
+    axiosInstance.post('/executions', { language, code, sessionId, challengeId, input }),
 
   // Autenticação
   login: (email: string, password: string) =>
