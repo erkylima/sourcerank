@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import { query } from '../../config/database'
+import { getRedis } from '../../config/redis'
 import axios from 'axios'
 import config from '../../config/env'
 
@@ -44,38 +46,56 @@ export async function evaluateChallenge(challengeId: number, sessionId: string):
     candidateLang = contentRes.rows[0].language
   }
 
-  // Busca todos os casos de teste
-  const evalRes = await query('SELECT input_example, expected_output FROM challenges_evaluations WHERE challenge_id = $1', [challengeId])
-  const cases = evalRes.rows
+  // Idempotência (opção B): cache do resultado por (session, challenge, código).
+  // Re-clique devolve o cache sem re-executar; clique concorrente aguarda o em andamento.
+  const hash = createHash('sha256').update(`${sessionId}|${challengeId}|${candidateCode}|${candidateLang}`).digest('hex')
+  const key = `idem:eval:${hash}`
+  let cached: string | null = null
+  try { cached = await getRedis().get(key) } catch (err: any) { console.warn('[idem:eval] redis indisponível:', err.message) }
+  if (cached && cached !== 'processing') return JSON.parse(cached)
 
-  // Para cada caso, executa o código do candidato com o input_example e compara com o expected_output
-  const results: ChallengeEvaluationResult[] = []
-  for (const test of cases) {
-    console.log('[evaluateChallenge] input_example do caso de teste:', test.input_example)
-    // Cria registro de execução na tabela executions usando sessionId real e linguagem do candidato
-    const executionId = await createExecutionRecordWithSession(sessionId, candidateLang, candidateCode)
-    // Executa no runner usando o UUID
-    const actualOutput = await executeInSandboxWithId(candidateCode, test.input_example, candidateLang, executionId)
-    
-    // Normalizar output para comparação: trim e remover quebras de linha extras
-    const normalizedActual = actualOutput.trim()
-    const normalizedExpected = test.expected_output.trim()
-    const passed = normalizedActual === normalizedExpected
-    
-    console.log('[evaluateChallenge] Comparação:', {
-      expected: normalizedExpected,
-      actual: normalizedActual,
-      passed
-    })
-    
-    results.push({
-      input: test.input_example,
-      expected: test.expected_output,
-      actual: actualOutput,
-      passed
-    })
+  let acquired = false
+  try { acquired = !!(await getRedis().set(key, 'processing', 'EX', 300, 'NX')) } catch { /* redis off → segue sem lock */ }
+  if (!acquired && cached === 'processing') {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      try {
+        const c = await getRedis().get(key)
+        if (c && c !== 'processing') return JSON.parse(c)
+      } catch { break }
+    }
+    throw new Error('Avaliação em andamento — aguarde e tente novamente')
   }
-  return results
+
+  // Massa de dados: challenge_test_cases (gerador oracle); fallback: exemplos legados
+  const caseRes = await query('SELECT input AS input_example, expected_output FROM challenge_test_cases WHERE challenge_id = $1', [challengeId])
+  let cases = caseRes.rows
+  if (cases.length === 0) {
+    const evalRes = await query('SELECT input_example, expected_output FROM challenges_evaluations WHERE challenge_id = $1', [challengeId])
+    cases = evalRes.rows
+  }
+  console.log(`[evaluateChallenge] avaliando ${cases.length} casos (concorrência 5)`)
+
+  // Lote paralelo (concorrência 5) — cada caso cria execução com source='evaluation'
+  const results: ChallengeEvaluationResult[] = []
+  const CONCURRENCY = 5
+  try {
+    for (let i = 0; i < cases.length; i += CONCURRENCY) {
+      const chunk = cases.slice(i, i + CONCURRENCY)
+      const chunkResults = await Promise.all(chunk.map(async (test) => {
+        const executionId = await createExecutionRecordWithSession(sessionId, candidateLang, candidateCode)
+        const actualOutput = await executeInSandboxWithId(candidateCode, test.input_example, candidateLang, executionId)
+        const passed = actualOutput.trim() === test.expected_output.trim()
+        return { input: test.input_example, expected: test.expected_output, actual: actualOutput, passed }
+      }))
+      results.push(...chunkResults)
+    }
+    try { await getRedis().set(key, JSON.stringify(results), 'EX', 300) } catch { /* best-effort */ }
+    return results
+  } catch (err) {
+    try { await getRedis().del(key) } catch { /* best-effort */ }
+    throw err
+  }
 // --- Fim do arquivo ---
 
 /**
@@ -85,7 +105,7 @@ export async function evaluateChallenge(challengeId: number, sessionId: string):
 // Cria registro de execução na tabela executions com sessionId real
 async function createExecutionRecordWithSession(sessionId: string, language: string, code: string): Promise<string> {
   const result = await query(
-    `INSERT INTO executions (session_id, language, code, status) VALUES ($1, $2, $3, $4) RETURNING id`,
+    `INSERT INTO executions (session_id, language, code, status, source) VALUES ($1, $2, $3, $4, 'evaluation') RETURNING id`,
     [sessionId, language, code, 'pending']
   )
   return result.rows[0].id
@@ -98,10 +118,10 @@ async function executeInSandboxWithId(code: string, input: string, language: str
     console.log('[evaluateChallenge] Input recebido do banco:', input)
     console.log('[evaluateChallenge] Código do candidato:', code.substring(0, 100) + '...')
     
-    // Garantir que o input seja sempre uma string válida (nunca undefined/null)
-    if (!inputToSend || inputToSend.trim() === '') {
-      console.warn('[evaluateChallenge] Input vazio! Usando valor padrão.')
-      inputToSend = 'null'
+    // Input vazio é um caso de teste legítimo (edge); só normaliza null/undefined
+    if (inputToSend === null || inputToSend === undefined) {
+      console.warn('[evaluateChallenge] Input ausente! Normalizando para string vazia.')
+      inputToSend = ''
     }
 
     // Não manipular o código - ele já deve estar pronto para receber input via stdin

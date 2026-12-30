@@ -15,6 +15,9 @@ export const config = {
   runner: {
     url: process.env.RUNNER_URL || 'http://localhost:3001',
   },
+  redis: {
+    url: process.env.REDIS_URL || 'redis://localhost:6379',
+  },
   frontend: {
     url: process.env.FRONTEND_URL || 'http://localhost:5173',
   },

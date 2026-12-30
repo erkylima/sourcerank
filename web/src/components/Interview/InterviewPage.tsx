@@ -37,6 +37,8 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
   const currentStartedRef = useRef<boolean>(false)
   // Track listeners for each execution to prevent duplicates
   const executionListenersRef = useRef<Map<string, { handleLog: any; handleCompleted: any }>>(new Map())
+  // Debounce UX do Execute (a dedupe real é server-side via Redis SETNX)
+  const lastExecuteAtRef = useRef<number>(0)
   
   // Local state
   const [challenges, setChallenges] = useState<Challenge[]>([])
@@ -345,6 +347,9 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
 
   const handleExecute = async () => {
     if (!sessionId || !currentChallenge) return
+    const now = Date.now()
+    if (now - lastExecuteAtRef.current < 500) return
+    lastExecuteAtRef.current = now
 
     setIsExecuting(true)
     setLogs('')

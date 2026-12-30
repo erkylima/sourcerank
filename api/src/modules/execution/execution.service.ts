@@ -1,5 +1,7 @@
 import { v4 as uuidv4 } from 'uuid'
+import { createHash } from 'node:crypto'
 import { query } from '../../config/database'
+import { getRedis } from '../../config/redis'
 import { Execution, ExecutionLog } from '../auth/auth.types'
 import axios from 'axios'
 import config from '../../config/env'
@@ -35,6 +37,30 @@ export class ExecutionService {
       if (evalRes.rows.length > 0) {
         inputToSend = evalRes.rows[0].input_example
       }
+    }
+
+    // Idempotência (opção B): hash do payload → SETNX no Redis.
+    // Conteúdo idêntico dentro da janela (30s) retorna a execução existente.
+    const hash = createHash('sha256')
+      .update(`${sessionId}|${challengeId}|${language}|${code}|${inputToSend ?? ''}`)
+      .digest('hex')
+    const idemKey = `idem:exec:${hash}`
+    let existingId: string | null = null
+    try {
+      const acquired = await getRedis().set(idemKey, id, 'EX', 30, 'NX')
+      if (!acquired) existingId = await getRedis().get(idemKey)
+    } catch (err: any) {
+      console.warn('[idem:exec] redis indisponível, seguindo sem dedupe:', err.message)
+    }
+    if (existingId) {
+      // Poll curto: a row do primeiro request pode ainda não ter sido insertada
+      for (let i = 0; i < 2; i++) {
+        const row = await query('SELECT * FROM executions WHERE id = $1', [existingId])
+        if (row.rows.length > 0) return row.rows[0]
+        await new Promise((r) => setTimeout(r, 300))
+      }
+      // chave segura um id sem row (primeiro request falhou antes do insert) → assume
+      try { await getRedis().set(idemKey, id, 'EX', 30) } catch { /* best-effort */ }
     }
 
     // Create execution record

@@ -56,6 +56,20 @@ export const initializeDatabase = async () => {
       CREATE INDEX IF NOT EXISTS idx_challenges_created_by ON challenges(created_by);
       CREATE INDEX IF NOT EXISTS idx_challenge_eval_challenge_id ON challenges_evaluations(challenge_id);
 
+      CREATE TABLE IF NOT EXISTS challenge_test_cases (
+        id SERIAL PRIMARY KEY,
+        challenge_id INTEGER NOT NULL REFERENCES challenges(id) ON DELETE CASCADE,
+        input TEXT NOT NULL,
+        expected_output TEXT NOT NULL,
+        kind VARCHAR(20) NOT NULL DEFAULT 'random',
+        created_at TIMESTAMP DEFAULT NOW(),
+        CONSTRAINT unique_challenge_test_case UNIQUE (challenge_id, input)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_challenge_test_cases_challenge ON challenge_test_cases(challenge_id);
+
+      ALTER TABLE executions ADD COLUMN IF NOT EXISTS source TEXT;
+
       CREATE TABLE IF NOT EXISTS sessions (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         interviewer_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

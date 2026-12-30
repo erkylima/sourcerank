@@ -6,10 +6,9 @@
  *  2. Execução ao vivo com o input do 1º caso de teste → output esperado.
  *  3. GET /challenges/:id/evaluate?sessionId= → TODOS os casos passam.
  *
- * Soluções validadas localmente contra os expected_output do banco.
- * Nota: challenge 6 (Binary Search) — os expected_output do banco seguem a
- * semântica "target = último elemento, busca no array completo"; a solução
- * replica essa semântica (fonte da verdade = evaluations do DB).
+ * Soluções validadas localmente contra a massa challenge_test_cases (oracle).
+ * Nota: challenge 6 (Binary Search) — input no formato [nums..., target];
+ * semântica correta do oracle (lo<=hi, índice ou -1).
  *
  * Verificação exclusivamente via eventos socket + evaluate + DB.
  */
@@ -63,11 +62,11 @@ target, nums = args[-1], args[:-1]
 seen = {}
 for j, n in enumerate(nums):
     if target - n in seen:
-        print(json.dumps([seen[target - n], j]))
+        print(json.dumps([seen[target - n], j], separators=(',', ':')))
         break
     seen[n] = j
 else:
-    print(json.dumps([]))`,
+    print(json.dumps([], separators=(',', ':')))`,
   3: `import json
 import sys
 args = json.loads(sys.stdin.read())
@@ -92,18 +91,18 @@ print(not stack)`,
 import sys
 args = json.loads(sys.stdin.read())
 target = args[-1]
-l, r = 0, len(args) - 1
-res = -1
-while l < r:
-    m = (l + r) // 2
-    if args[m] == target:
-        res = m
-        break
-    elif args[m] < target:
-        l = m + 1
+nums = args[:-1]
+lo, hi = 0, len(nums) - 1
+while lo <= hi:
+    m = (lo + hi) // 2
+    if nums[m] == target:
+        print(m)
+        sys.exit()
+    elif nums[m] < target:
+        lo = m + 1
     else:
-        r = m - 1
-print(res)`,
+        hi = m - 1
+print(-1)`,
   7: `import sys
 s = sys.stdin.read().strip()
 seen = {}
@@ -119,7 +118,7 @@ print(best)`,
 import sys
 import heapq
 lists = json.loads(sys.stdin.read())
-print(json.dumps(list(heapq.merge(*lists))))`,
+print(json.dumps(list(heapq.merge(*lists)), separators=(',', ':')))`,
   9: `import json
 import sys
 pair = json.loads(sys.stdin.read())
@@ -161,9 +160,9 @@ async function main() {
     `INSERT INTO sessions (id, interviewer_id, status) VALUES ($1,$2,'active')`,
     [sessionId, u[0].id])
 
-  // Casos de teste do DB (input do 1º caso para a execução ao vivo)
+  // Massa challenge_test_cases (input do 1º caso para a execução ao vivo)
   const { rows: evalRows } = await pool.query(
-    `SELECT challenge_id, input_example, expected_output FROM challenges_evaluations ORDER BY challenge_id, id`)
+    `SELECT challenge_id, input AS input_example, expected_output FROM challenge_test_cases ORDER BY challenge_id, id`)
   const firstCase = {}
   for (const r of evalRows) if (!firstCase[r.challenge_id]) firstCase[r.challenge_id] = r
 
@@ -214,8 +213,9 @@ async function main() {
       check(`ch${cid}: evaluate 200`, evalRes.ok, `status=${evalRes.status}`)
       const evalBody = await evalRes.json()
       const cases = Array.isArray(evalBody.evaluation) ? evalBody.evaluation : []
+      const failed = cases.filter((c) => !c.passed)
       check(`ch${cid}: todos os casos passam`, cases.length > 0 && cases.every((c) => c.passed),
-        JSON.stringify(cases.map((c) => c.passed)))
+        failed.map((c) => `input="${c.input}" esperado="${c.expected}" obtido="${c.actual}"`).join(' | '))
     }
   } finally {
     await pool.query(`DELETE FROM logs WHERE execution_id IN (SELECT id FROM executions WHERE session_id=$1)`, [sessionId])

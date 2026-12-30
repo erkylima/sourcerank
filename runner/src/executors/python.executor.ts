@@ -32,15 +32,9 @@ export class PythonExecutor extends BaseExecutor {
         timeout,
       })
 
-      // Se houver input, escreve no stdin
-      if (input && input.trim() !== '') {
-        child.stdin.write(input)
-        child.stdin.end()
-      } else {
-        // Se input for vazio, envie 'null' para evitar travamento
-        child.stdin.write('null')
-        child.stdin.end()
-      }
+      // Input sempre escrito (mesmo vazio) — casos de teste com stdin vazio são legítimos
+      child.stdin.write(input ?? '')
+      child.stdin.end()
 
       const timeoutId = setTimeout(() => {
         timedOut = true

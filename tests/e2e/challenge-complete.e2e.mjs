@@ -66,7 +66,7 @@ def solution(args):
 if __name__ == "__main__":
     args = json.loads(sys.stdin.read())
     result = solution(args)
-    print(json.dumps(result))`
+    print(json.dumps(result, separators=(',', ':')))`
 
 function connectWs(token, sessionId, challengeId, contentType, language) {
   const doc = new Y.Doc()
@@ -162,8 +162,8 @@ async function main() {
     const firstLine = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean)[0] ?? ''
     const outI = logsI.map((l) => l.message ?? l).join('\n')
     const outC = logsC.map((l) => l.message ?? l).join('\n')
-    check('output esperado "[0, 1]" para ambos',
-      firstLine(outI) === '[0, 1]' && firstLine(outC) === '[0, 1]',
+    check('output esperado "[0,1]" para ambos',
+      firstLine(outI) === '[0,1]' && firstLine(outC) === '[0,1]',
       `I="${firstLine(outI)}" C="${firstLine(outC)}"`)
 
     console.log(' Cenário 4 — avaliação do desafio: todos os casos passam')
@@ -173,9 +173,10 @@ async function main() {
     check('evaluate → 200', evalRes.ok, `status=${evalRes.status}`)
     const evalBody = await evalRes.json()
     const cases = Array.isArray(evalBody.evaluation) ? evalBody.evaluation : []
-    check('todos os casos de teste passaram',
-      cases.length === 3 && cases.every((c) => c.passed),
-      JSON.stringify(cases).slice(0, 200))
+    const failed = cases.filter((c) => !c.passed)
+    check('todos os casos da massa passaram',
+      cases.length > 0 && cases.every((c) => c.passed),
+      failed.map((c) => `input="${c.input}" esperado="${c.expected}" obtido="${c.actual}"`).join(' | ').slice(0, 300))
 
     sockI.disconnect()
     sockC.disconnect()

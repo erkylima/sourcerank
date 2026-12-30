@@ -8,10 +8,18 @@ export class ChallengeService {
    * Retorna os exemplos de input/output de avaliação do challenge
    */
   async getExamples(id: string, limit: number = 5): Promise<{input: string, output: string}[]> {
+    // Massa de dados (gerador oracle) primeiro; fallback: exemplos legados
     const result = await query(
-      'SELECT input_example, expected_output FROM challenges_evaluations WHERE challenge_id = $1 ORDER BY id ASC LIMIT $2',
+      'SELECT input AS input_example, expected_output FROM challenge_test_cases WHERE challenge_id = $1 ORDER BY id ASC LIMIT $2',
       [id, limit]
     )
+    if (result.rows.length === 0) {
+      const legacy = await query(
+        'SELECT input_example, expected_output FROM challenges_evaluations WHERE challenge_id = $1 ORDER BY id ASC LIMIT $2',
+        [id, limit]
+      )
+      return legacy.rows.map(r => ({ input: r.input_example, output: r.expected_output }))
+    }
     return result.rows.map(r => ({ input: r.input_example, output: r.expected_output }))
   }
 

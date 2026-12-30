@@ -121,3 +121,135 @@
 .btn-control {
   flex: 1;
 }
+
+/* Painel de avaliação */
+.eval-actions {
+  margin-top: 16px;
+}
+
+.eval-result {
+  margin-top: 16px;
+}
+
+.eval-score-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.eval-score-track {
+  flex: 1;
+  height: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.eval-score-fill {
+  height: 100%;
+  background: var(--danger, #e5484d);
+  transition: width 0.3s ease;
+}
+
+.eval-score-fill.full {
+  background: var(--success, #30a46c);
+}
+
+.eval-score-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.eval-case-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 0;
+  margin: 0;
+}
+
+.eval-case {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  overflow: hidden;
+}
+
+.eval-case-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: var(--text-primary);
+}
+
+.eval-case.passed .eval-case-header:hover {
+  background: var(--bg-tertiary);
+}
+
+.badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.eval-case.passed .badge {
+  background: var(--success, #30a46c);
+  color: #fff;
+}
+
+.eval-case.failed .badge {
+  background: var(--danger, #e5484d);
+  color: #fff;
+}
+
+.eval-case-input {
+  flex: 1;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eval-case-detail {
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--border-light);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.eval-case-field .label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.eval-case-field pre {
+  background: #1e1e1e;
+  color: #e6e6e6;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  overflow-x: auto;
+  margin-top: 4px;
+}
+
+.eval-case-field pre.mismatch {
+  border: 1px solid var(--danger, #e5484d);
+}

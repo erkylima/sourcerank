@@ -45,11 +45,9 @@ export class GoExecutor extends BaseExecutor {
         },
       })
 
-      // Se houver input, escreve no stdin
-      if (input) {
-        child.stdin.write(input)
-        child.stdin.end()
-      }
+      // Input sempre escrito (mesmo vazio) — casos de teste com stdin vazio são legítimos
+      child.stdin.write(input ?? '')
+      child.stdin.end()
 
       const timeoutId = setTimeout(() => {
         timedOut = true
