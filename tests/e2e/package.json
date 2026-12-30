@@ -11,7 +11,9 @@
     "bidir": "node bidirectional-sync.e2e.mjs",
     "exec-langs": "node execution-languages.e2e.mjs",
     "complete": "node challenge-complete.e2e.mjs",
-    "all": "node crdt-sync.e2e.mjs && node full-flow.e2e.mjs && node challenge-persistence.e2e.mjs && node execution-sync.e2e.mjs && node language-change.e2e.mjs && node bidirectional-sync.e2e.mjs && node execution-languages.e2e.mjs && node challenge-complete.e2e.mjs"
+    "lang-all": "node language-change-all.e2e.mjs",
+    "complete-all": "node challenge-complete-all.e2e.mjs",
+    "all": "node crdt-sync.e2e.mjs && node full-flow.e2e.mjs && node challenge-persistence.e2e.mjs && node execution-sync.e2e.mjs && node language-change.e2e.mjs && node bidirectional-sync.e2e.mjs && node execution-languages.e2e.mjs && node challenge-complete.e2e.mjs && node language-change-all.e2e.mjs && node challenge-complete-all.e2e.mjs"
   },
   "dependencies": {
     "pg": "^8.11.3",
