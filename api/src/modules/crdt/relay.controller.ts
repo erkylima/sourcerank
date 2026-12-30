@@ -75,6 +75,32 @@ export class RelayController {
   }
 
   /**
+   * Seed atômico no relay: só insere o conteúdo base se o doc estiver vazio.
+   * Evita duplicação quando dois clientes pedem seed simultaneamente
+   * (ex.: troca de challenge com entrevistador e candidato conectados).
+   */
+  async seedContent(
+    sessionId: string,
+    challengeId: number | string,
+    contentType: string,
+    language: string,
+    content: string
+  ) {
+    console.log('[RelayController] Seeding relay:', { sessionId, challengeId, contentType, language, contentLength: content.length })
+
+    const response = await axios.post(`${RELAY_URL}/seed`, {
+      sessionId,
+      challengeId,
+      contentType,
+      language,
+      content
+    })
+
+    console.log('[RelayController] Seed result:', response.data)
+    return response.data
+  }
+
+  /**
    * Decode Y.js snapshot to extract content
    * This would need y-protocols or similar to fully decode, but for now we just pass it through
    */

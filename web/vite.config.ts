@@ -10,6 +10,7 @@ export default defineConfig({
   server: { 
     host: true,
     port: 5173,
+    allowedHosts: ['erky-system.tail727ea5.ts.net'],
   },
   resolve: {
     alias: {

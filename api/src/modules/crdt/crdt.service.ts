@@ -24,6 +24,28 @@ class CrdtService {
       return { success: false, error: err.message }
     }
   }
+
+  /**
+   * Seed do conteúdo base no relay (fonte da verdade), atômico.
+   * Chamado pelo frontend ao abrir a sessão de um challenge novo.
+   */
+  async seedContent(
+    sessionId: string,
+    challengeId: number | string,
+    contentType: string,
+    language: string,
+    content: string
+  ) {
+    try {
+      const relayController = require('./relay.controller').default
+      const result = await relayController.seedContent(sessionId, challengeId, contentType, language, content)
+      console.log(`[crdtService] ✅ Seed processado para ${sessionId}:${challengeId}:${contentType}`)
+      return result
+    } catch (err: any) {
+      console.error(`[crdtService] ❌ Falha no seed:`, err.message)
+      return { seeded: false, error: err.message }
+    }
+  }
 }
 
 export default new CrdtService()

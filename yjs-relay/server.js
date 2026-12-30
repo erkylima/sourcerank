@@ -6,6 +6,7 @@ import WebSocket, { WebSocketServer } from 'ws'
 import jwt from 'jsonwebtoken'
 import * as Y from 'yjs'
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3'
+import { createClient } from 'redis'
 import fs from 'fs'
 import path from 'path'
 
@@ -26,6 +27,34 @@ const s3Client = ENABLE_S3_SNAPSHOT ? new S3Client({ region: S3_REGION }) : null
 if (!ENABLE_S3_SNAPSHOT && !fs.existsSync(LOCAL_SNAPSHOT_DIR)) {
   fs.mkdirSync(LOCAL_SNAPSHOT_DIR, { recursive: true })
   console.log(`[yjs-relay] Created local snapshot directory: ${LOCAL_SNAPSHOT_DIR}`)
+}
+
+// Redis pub/sub para eventos CRDT (consumidos pelo crdt-worker).
+// Se REDIS_URL não estiver definido, o relay funciona normalmente sem ele.
+const REDIS_URL = process.env.REDIS_URL || ''
+const CRDT_CHANNEL = 'sourcerank:crdt'
+let redisPub = null
+if (REDIS_URL) {
+  redisPub = createClient({ url: REDIS_URL })
+  redisPub.on('error', (err) => console.error('[yjs-relay] Redis error:', err.message))
+  redisPub.connect()
+    .then(() => console.log(`[yjs-relay] ✅ Redis conectado — publicando eventos CRDT em ${CRDT_CHANNEL}`))
+    .catch((err) => {
+      console.error('[yjs-relay] ❌ Redis connect falhou, seguindo sem pub/sub:', err.message)
+      redisPub = null
+    })
+}
+
+function publishCrdtUpdate(sessionId, challengeId, contentType, language, updateBuffer) {
+  if (!redisPub || !redisPub.isOpen) return
+  redisPub.publish(CRDT_CHANNEL, JSON.stringify({
+    type: 'update',
+    sessionId,
+    challengeId,
+    contentType,
+    language,
+    update: updateBuffer.toString('base64'),
+  })).catch((err) => console.error('[yjs-relay] Redis publish error:', err.message))
 }
 
 // Per-session/challenge in-memory state
@@ -95,13 +124,21 @@ function getSession(sessionId, challengeId, contentType = 'default') {
   return sessions.get(key)
 }
 
+// Promise cache: evita race condition quando dois clientes conectam
+// simultaneamente e ambos criam um Y.Doc diferente para a mesma chave
+// (o update seria aplicado a um doc órfão e o map ficaria com o doc vazio).
+const pendingSessions = new Map()
+
 async function getSessionWithSnapshot(sessionId, challengeId, contentType = 'default', language = 'default') {
   const key = getSessionKey(sessionId, challengeId, contentType, language)
-  
-  if (!sessions.has(key)) {
+
+  if (sessions.has(key)) return sessions.get(key)
+  if (pendingSessions.has(key)) return pendingSessions.get(key)
+
+  const creation = (async () => {
     const doc = new Y.Doc()
     console.log(`[yjs-relay] 🔄 Creating new session: ${key}`)
-    
+
     // Try to load snapshot from local or S3
     const snapshotBuffer = await loadSnapshotFromS3(key)
     if (snapshotBuffer) {
@@ -114,20 +151,28 @@ async function getSessionWithSnapshot(sessionId, challengeId, contentType = 'def
     } else {
       console.log(`[yjs-relay] 🚀 No snapshot found - starting fresh for: ${key}`)
     }
-    
+
     // Initialize lastSnapshot for polling API
     const initialSnapshot = Y.encodeStateAsUpdate(doc)
-    
-    sessions.set(key, { 
-      doc, 
-      clients: new Set(), 
-      updatesSinceSnapshot: 0, 
+
+    const session = {
+      doc,
+      clients: new Set(),
+      updatesSinceSnapshot: 0,
       key,
       lastSnapshot: new Uint8Array(initialSnapshot),
       lastSnapshotTime: Date.now()
-    })
+    }
+    sessions.set(key, session)
+    return session
+  })()
+
+  pendingSessions.set(key, creation)
+  try {
+    return await creation
+  } finally {
+    pendingSessions.delete(key)
   }
-  return sessions.get(key)
 }
 
 /**
@@ -249,6 +294,46 @@ function startServer() {
     }
   })
 
+  // Seed atômico do conteúdo base (fonte da verdade = relay).
+  // Rodado no processo único do relay: check-then-insert é síncrono e
+  // serializado, então dois clientes que pedem seed simultaneamente para a
+  // mesma chave vazia produzem UMA inserção (sem duplicação de código).
+  app.post('/seed', async (req, res) => {
+    try {
+      const { sessionId, challengeId, contentType, language, content } = req.body
+      if (!sessionId || !challengeId || typeof content !== 'string') {
+        return res.status(400).json({ error: 'Missing sessionId, challengeId or content' })
+      }
+
+      const session = await getSessionWithSnapshot(sessionId, challengeId, contentType || 'code', language || 'python')
+      const current = session.doc.getText('content').toString()
+
+      if (current !== '') {
+        console.log(`[yjs-relay] Seed recusado (doc já tem conteúdo): ${session.key} (${current.length} chars)`)
+        return res.json({ seeded: false, reason: 'relay-already-has-content', length: current.length })
+      }
+
+      session.doc.transact(() => {
+        session.doc.getText('content').insert(0, content)
+        session.doc.getMap('meta').set('language', language || 'python')
+      })
+
+      const update = Buffer.from(Y.encodeStateAsUpdate(session.doc))
+      publishCrdtUpdate(sessionId, challengeId, contentType || 'code', language || 'python', update)
+      session.clients.forEach((client) => {
+        if (client.readyState === WebSocket.OPEN) {
+          try { client.send(update) } catch (e) { console.error('[yjs-relay] seed broadcast error', e) }
+        }
+      })
+
+      console.log(`[yjs-relay] ✅ Seed aplicado: ${session.key} (${content.length} chars)`)
+      res.json({ seeded: true, length: content.length })
+    } catch (err) {
+      console.error('[yjs-relay] Error seeding:', err)
+      res.status(500).json({ error: err.message })
+    }
+  })
+
   // HTTP endpoint for API polling: get snapshot only if changed
   app.get('/relay/state', (req, res) => {
     try {
@@ -352,6 +437,18 @@ function startServer() {
           Y.applyUpdate(session.doc, new Uint8Array(data))
           console.log('[yjs-relay] ✅ Applied update to doc')
           session.updatesSinceSnapshot += 1
+
+          // Publica o estado COMPLETO (não só o diff incremental) para o
+          // crdt-worker: o worker começa com um Y.Doc vazio e só precisa do
+          // estado completo para reconstruir o texto corretamente.
+          // Y.applyUpdate(doc, encodeStateAsUpdate(doc)) é idempotente.
+          publishCrdtUpdate(
+            sessionId,
+            challengeId,
+            contentType,
+            language,
+            Buffer.from(Y.encodeStateAsUpdate(session.doc))
+          )
 
           // broadcast to peers
           let broadcastCount = 0

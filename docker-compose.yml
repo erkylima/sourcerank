@@ -11,9 +11,27 @@ services:
       - postgres_data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
+    networks:
+      - sourcerank
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sourcerank"]
       interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for CRDT events (pub/sub)
+  redis:
+    image: redis:7-alpine
+    container_name: sr_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - sourcerank
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
       timeout: 5s
       retries: 5
 
@@ -29,9 +47,15 @@ services:
       - DATABASE_URL=postgresql://sourcerank:sourcerank_dev@postgres:5432/sourcerank
       - JWT_SECRET=dev-jwt-secret
       - RUNNER_URL=http://runner:3001
+      # Redis para eventos CRDT (o worker consome; polling segue como fallback)
+      - REDIS_URL=redis://redis:6379
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - sourcerank
     volumes:
       - ./api/src:/app/src
     command: npm run dev
@@ -46,11 +70,29 @@ services:
       - "3001:3001"
     depends_on:
       - api
+    networks:
+      - sourcerank
     volumes:
       - ./runner/src:/app/src
     command: npm run dev
 
-  # Yjs Relay (CRDT) - internal only
+  # CRDT Worker: consome eventos do Redis e persiste no PostgreSQL
+  crdt-worker:
+    build: ./src/worker
+    container_name: sr_crdt_worker
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://sourcerank:sourcerank_dev@postgres:5432/sourcerank
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - sourcerank
+    restart: unless-stopped
+
+  # Yjs Relay (CRDT) - interno
   yjs-relay:
     build: ./yjs-relay
     container_name: sr_yjs_relay
@@ -64,10 +106,14 @@ services:
       - S3_PREFIX=${S3_PREFIX:-yjs/}
       - S3_REGION=${S3_REGION:-us-east-1}
       - SNAPSHOT_INTERVAL=${SNAPSHOT_INTERVAL:-20}
+      - REDIS_URL=redis://redis:6379
     depends_on:
       - api
+      - redis
+    networks:
+      - sourcerank
 
-  # Frontend  
+  # Frontend
   web:
     build: ./web
     container_name: sr_web
@@ -78,9 +124,14 @@ services:
       - VITE_ENABLE_CRDT=true
     depends_on:
       - api
-    volumes:
-      - ./web/src:/app/src
+    networks:
+      - sourcerank
 
 volumes:
   postgres_data:
   yjs_snapshots:
+  redis_data:
+
+networks:
+  sourcerank:
+    driver: bridge

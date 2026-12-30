@@ -64,7 +64,8 @@ export interface ContentRepository {
     challengeId: string,
     contentType: string,
     language: string,
-    callback: ContentUpdateCallback
+    callback: ContentUpdateCallback,
+    seedContent?: string
   ): UnsubscribeFunction
 
   /**

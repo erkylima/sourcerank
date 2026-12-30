@@ -84,14 +84,16 @@ export class HybridContentRepository implements ContentRepository {
     challengeId: string,
     contentType: string,
     language: string,
-    callback: ContentUpdateCallback
+    callback: ContentUpdateCallback,
+    seedContent?: string
   ): UnsubscribeFunction {
     return crdtSyncService.subscribe(
       sessionId,
       challengeId,
       contentType,
       language,
-      callback
+      callback,
+      seedContent
     )
   }
 

@@ -7,19 +7,31 @@ interface CrdtConnection {
   doc: Y.Doc
   ytext: Y.Text
   ymeta: Y.Map<any>
-  ws: WebSocket
+  ws: WebSocket | null
+  wsUrl: URL
   unsubscribe: () => void
+  disposed: boolean
+  contentHandler: () => void
+  docUpdateHandler: (update: Uint8Array, origin?: string) => void
+  sessionId: string
+  challengeId: string
+  contentType: string
+  language: string
+  seedContent?: string
+  seedAttempts: number
+  seeded: boolean
 }
 
 /**
  * CRDT Sync Service - Transport layer for real-time sync
- * Does NOT manage state, only broadcasts and receives updates
+ * Mantém uma conexão WebSocket por chave (sessão:desafio:tipo:linguagem),
+ * com reconexão automática com backoff exponencial.
  */
 class CrdtSyncService {
   private connections = new Map<string, CrdtConnection>()
   private reconnectAttempts = new Map<string, number>()
-  private maxReconnectAttempts = 3
-  private reconnectDelay = 1000 // Start with 1s, increase exponentially
+  private maxReconnectAttempts = 5
+  private reconnectDelay = 1000 // base para backoff exponencial
 
   /**
    * Subscribe to CRDT updates for a challenge with specific language
@@ -30,13 +42,15 @@ class CrdtSyncService {
     challengeId: string,
     contentType: string,
     language: string,
-    onUpdate: UpdateCallback
+    onUpdate: UpdateCallback,
+    seedContent?: string
   ): () => void {
     const key = `${sessionId}:${challengeId}:${contentType}:${language}`
-    
+
     // Reuse existing connection if available
-    if (this.connections.has(key)) {
-      return this.connections.get(key)!.unsubscribe
+    const existing = this.connections.get(key)
+    if (existing) {
+      return existing.unsubscribe
     }
 
     // Create Y.Doc
@@ -44,67 +58,137 @@ class CrdtSyncService {
     const ytext = doc.getText('content')
     const ymeta = doc.getMap('meta')
 
-    // Observer for content changes
     const handleContentUpdate = () => {
       const content = ytext.toString()
-      const language = (ymeta.get('language') as string) || 'python'
-      onUpdate(content, language)
+      const currentLanguage = (ymeta.get('language') as string) || 'python'
+      onUpdate(content, currentLanguage)
     }
-
     ytext.observe(handleContentUpdate)
     ymeta.observe(handleContentUpdate)
 
-    // Connect to relay via API proxy
+    // Build relay URL via API proxy
     const token = authService.getToken() || ''
     const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000'
     const protocol = apiUrl.startsWith('https:') ? 'wss:' : 'ws:'
     const host = apiUrl.replace(/^https?:\/\//, '')
     const wsUrl = new URL(`${protocol}//${host}/yjs`)
-    
     wsUrl.searchParams.set('sessionId', sessionId)
     wsUrl.searchParams.set('challengeId', challengeId)
     wsUrl.searchParams.set('contentType', contentType)
-    wsUrl.searchParams.set('language', language)  // Add language parameter
+    wsUrl.searchParams.set('language', language)
     wsUrl.searchParams.set('token', token)
 
-    console.log(`[CrdtSyncService] Connecting to: ${wsUrl.toString().split('?')[0]}?[params]`)
-    const ws = new WebSocket(wsUrl.toString())
-    ws.binaryType = 'arraybuffer'
-    console.log(`[CrdtSyncService] WebSocket created (readyState=${ws.readyState})`)
-
-    // Send local changes to relay
+    // Publish local changes to relay
     const handleDocUpdate = (update: Uint8Array, origin?: string) => {
-      if (origin === 'relay') return // Don't echo relay updates
-      if (ws.readyState === WebSocket.OPEN) {
+      if (origin === 'relay') return // don't echo relay updates
+      const ws = connection.ws
+      if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(update)
       }
     }
 
+    const connection: CrdtConnection = {
+      doc,
+      ytext,
+      ymeta,
+      ws: null,
+      wsUrl,
+      disposed: false,
+      unsubscribe: () => this.dispose(key),
+      contentHandler: handleContentUpdate,
+      docUpdateHandler: handleDocUpdate,
+      sessionId,
+      challengeId,
+      contentType,
+      language,
+      seedContent,
+      seedAttempts: 0,
+      seeded: false,
+    }
+    this.connections.set(key, connection)
+
     doc.on('update', handleDocUpdate)
 
-    // Receive remote changes from relay
+    this.connect(key, connection)
+
+    // Seed atômico no servidor (relay = fonte da verdade). O relay recusa
+    // seeds redundantes, então clientes simultâneos na troca de challenge
+    // não duplicam o código.
+    this.seedViaApi(connection)
+
+    return connection.unsubscribe
+  }
+
+  /**
+   * Pede ao API /crdt/seed o seed do conteúdo base. O relay só insere se o
+   * doc estiver vazio (check-then-insert atômico no processo do relay).
+   * Com retry curto para resililiar contra falha transitória.
+   */
+  private seedViaApi(conn: CrdtConnection): void {
+    if (conn.seeded || !conn.seedContent || conn.seedAttempts >= 3) return
+    conn.seedAttempts += 1
+
+    const token = authService.getToken() || ''
+    const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000'
+
+    fetch(`${apiUrl}/crdt/seed`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({
+        sessionId: conn.sessionId,
+        challengeId: conn.challengeId,
+        contentType: conn.contentType,
+        language: conn.language,
+        content: conn.seedContent,
+      }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        conn.seeded = true
+        console.log('[CrdtSyncService] Seed via API:', data)
+      })
+      .catch((err) => {
+        console.error('[CrdtSyncService] Falha no seed via API:', err)
+        if (conn.seedAttempts < 3) {
+          setTimeout(() => this.seedViaApi(conn), 1500 * conn.seedAttempts)
+        }
+      })
+  }
+
+  /**
+   * Create the WebSocket and wire all handlers. Re-invoked on reconnect.
+   */
+  private connect(key: string, conn: CrdtConnection): void {
+    if (conn.disposed) return
+
+    const ws = new WebSocket(conn.wsUrl.toString())
+    ws.binaryType = 'arraybuffer'
+    conn.ws = ws
+
+    // Receive remote changes from relay. O seed NÃO acontece aqui: é feito
+    // de forma atômica no servidor via /crdt/seed (seedViaApi), evitando a
+    // race de dois clientes seedando simultaneamente e duplicando o código.
     ws.onmessage = (event) => {
-      console.log(`[CrdtSyncService] Received message: ${event.data?.byteLength || event.data?.length || 'unknown'} bytes`)
-      if (!event.data) {
-        console.log(`[CrdtSyncService] Empty data, skipping`)
-        return
-      }
+      if (!event.data) return
       try {
-        console.log(`[CrdtSyncService] Parsing Uint8Array...`)
         const update = new Uint8Array(event.data as ArrayBuffer)
-        console.log(`[CrdtSyncService] Applying update: ${update.length} bytes`)
-        Y.applyUpdate(doc, update, 'relay')
-        console.log(`[CrdtSyncService] ✅ Update applied successfully`)
+        Y.applyUpdate(conn.doc, update, 'relay')
       } catch (err) {
         console.error('[CrdtSyncService] Failed to apply update:', err)
-        console.error('[CrdtSyncService] Error details:', (err as any).message, (err as any).stack)
       }
     }
 
     ws.onopen = () => {
-      console.log(`[CrdtSyncService] ✅ WebSocket OPEN for key: ${key}`)
-      // Reset reconnect attempts on successful connection
       this.reconnectAttempts.set(key, 0)
+      // Send full local state so any changes made while disconnected converge.
+      // Só envia se há conteúdo local: um doc vazio publicaria um estado
+      // vazio que o worker persistiria como 0 chars, sobrescrevendo o seed.
+      if (conn.ytext.toString() !== '' && ws.readyState === WebSocket.OPEN) {
+        ws.send(Y.encodeStateAsUpdate(conn.doc))
+      }
     }
 
     ws.onerror = (err) => {
@@ -112,49 +196,37 @@ class CrdtSyncService {
     }
 
     ws.onclose = (event) => {
-      console.log(`[CrdtSyncService] WebSocket CLOSED (code=${event.code}, reason='${event.reason}', wasClean=${event.wasClean})`)
-      
-      // If connection was not clean (code !== 1000), try to reconnect
-      if (event.code !== 1000 && !event.wasClean) {
-        const attempts = (this.reconnectAttempts.get(key) || 0) + 1
-        
-        if (attempts <= this.maxReconnectAttempts) {
-          this.reconnectAttempts.set(key, attempts)
-          const delay = this.reconnectDelay * Math.pow(2, attempts - 1) // Exponential backoff
-          
-          console.log(`[CrdtSyncService] Attempting reconnect ${attempts}/${this.maxReconnectAttempts} after ${delay}ms`)
-          setTimeout(() => {
-            // Attempt to reconnect by subscribing again
-            const conn = this.connections.get(key)
-            if (conn && conn.ws.readyState === WebSocket.CLOSED) {
-              console.log(`[CrdtSyncService] Reconnecting...`)
-              // Note: Full reconnection logic would need to be re-implemented here
-              // For now, we just log the attempt and clean up
-            }
-          }, delay)
-        } else {
-          console.warn(`[CrdtSyncService] Max reconnection attempts reached for key: ${key}`)
-          this.reconnectAttempts.delete(key)
-        }
+      if (conn.disposed) return
+
+      const attempts = (this.reconnectAttempts.get(key) || 0) + 1
+      if (event.code !== 1000 && attempts <= this.maxReconnectAttempts) {
+        this.reconnectAttempts.set(key, attempts)
+        const delay = this.reconnectDelay * Math.pow(2, attempts - 1)
+        console.log(`[CrdtSyncService] Reconnecting ${attempts}/${this.maxReconnectAttempts} in ${delay}ms`)
+        setTimeout(() => this.connect(key, conn), delay)
+      } else {
+        console.warn(`[CrdtSyncService] Max reconnection reached for ${key}`)
+        this.reconnectAttempts.delete(key)
+        this.connections.delete(key)
       }
-      
-      this.connections.delete(key)
     }
+  }
 
-    // Unsubscribe function
-    const unsubscribe = () => {
-      ytext.unobserve(handleContentUpdate)
-      ymeta.unobserve(handleContentUpdate)
-      doc.off('update', handleDocUpdate)
-      ws.close()
-      this.connections.delete(key)
+  /**
+   * Close a single connection and stop reconnecting.
+   */
+  private dispose(key: string): void {
+    const conn = this.connections.get(key)
+    if (!conn) return
+    conn.disposed = true
+    conn.ytext.unobserve(conn.contentHandler)
+    conn.ymeta.unobserve(conn.contentHandler)
+    conn.doc.off('update', conn.docUpdateHandler)
+    this.connections.delete(key)
+    this.reconnectAttempts.delete(key)
+    if (conn.ws && conn.ws.readyState === WebSocket.OPEN) {
+      conn.ws.close()
     }
-
-    // Store connection
-    const connection: CrdtConnection = { doc, ytext, ymeta, ws, unsubscribe }
-    this.connections.set(key, connection)
-
-    return unsubscribe
   }
 
   /**
@@ -169,23 +241,16 @@ class CrdtSyncService {
   ): void {
     const key = `${sessionId}:${challengeId}:${contentType}:${language}`
     const connection = this.connections.get(key)
-
-    if (!connection) {
-      return  // No connection, skip
-    }
+    if (!connection) return
 
     const { doc, ytext, ymeta } = connection
 
-    // Use 'local' origin to prevent echo
     doc.transact(() => {
-      // Update content
       const currentContent = ytext.toString()
       if (currentContent !== content) {
         ytext.delete(0, currentContent.length)
         ytext.insert(0, content)
       }
-      
-      // Update language
       const currentLanguage = ymeta.get('language')
       if (currentLanguage !== language) {
         ymeta.set('language', language)
@@ -199,6 +264,7 @@ class CrdtSyncService {
   closeAll(): void {
     this.connections.forEach((conn) => conn.unsubscribe())
     this.connections.clear()
+    this.reconnectAttempts.clear()
   }
 }
 

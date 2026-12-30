@@ -1,0 +1,15 @@
+{
+  "name": "crdt-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx crdt-events.worker.ts"
+  },
+  "dependencies": {
+    "pg": "^8.11.3",
+    "redis": "^4.6.7",
+    "yjs": "^13.6.14",
+    "tsx": "^4.7.0"
+  }
+}

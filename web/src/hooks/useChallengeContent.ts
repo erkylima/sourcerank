@@ -92,7 +92,8 @@ export function useChallengeContent(
       dataReady: !!data
     })
 
-    // Subscribe and get updates
+    // Subscribe and get updates. seedContent = conteúdo base do banco: o
+    // serviço CRDT só o publica se o relay estiver vazio (evita duplicação).
     const unsub = repository.subscribe(
       sessionId,
       normalizedChallengeId,
@@ -102,7 +103,8 @@ export function useChallengeContent(
         console.log('[useChallengeContent] CRDT update received:', { contentLength: content.length })
         // Update state so Editor re-renders with new content
         setSyncedContent(content)
-      }
+      },
+      data.content
     )
 
     unsubscribeRef.current = unsub
