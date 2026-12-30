@@ -558,3 +558,143 @@
   background: var(--bg-tertiary);
   color: var(--text-secondary);
 }
+
+/* Painel de execução unificado (visão completa) */
+.exec-panel {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.exec-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.exec-title {
+  font-size: 20px;
+  color: var(--primary);
+  margin: 0;
+}
+
+.exec-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.exec-controls .progress {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.exec-controls .btn-ghost {
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-light);
+  cursor: pointer;
+}
+
+.exec-controls .btn-ghost:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.exec-controls .lang-select {
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-light);
+}
+
+.exec-controls .btn-run {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  background: var(--success);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+}
+
+.exec-controls .btn-run:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.exec-controls .btn-eval {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+}
+
+.exec-controls .btn-eval:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.exec-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.exec-panel .hint { font-size: 12px; color: var(--text-secondary); }
+.exec-panel .stdin-label { font-size: 11px; color: var(--text-secondary); text-transform: uppercase; font-weight: 600; }
+.exec-panel .stdin {
+  width: 100%;
+  background: #1e1e1e;
+  color: #e6e6e6;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  padding: 8px;
+  font-family: monospace;
+  font-size: 13px;
+  resize: vertical;
+}
+.exec-panel .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.exec-panel .chip {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-light);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.exec-panel .results { display: flex; flex-direction: column; gap: 6px; }
+.exec-panel .rtab {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.exec-panel .rtab .io { font-family: monospace; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exec-panel .badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--success); color: #fff; }
+.exec-panel .badge.bad { background: var(--danger); }
+.exec-panel .tag {
+  align-self: flex-start;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+.exec-panel .term {
+  background: #0b1220;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  padding: 10px;
+  min-height: 90px;
+}
+.exec-panel .term .execution-terminal { background: transparent; border: none; }

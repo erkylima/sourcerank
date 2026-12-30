@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams } from 'react-router-dom'
 import { ExecutionTerminal } from '@/components/Terminal/ExecutionTerminal'
 import { CodeEditor } from '@/components/Editor/CodeEditor'
-import ChallengeView from '@/components/Challenge/ChallengeView'
 import ChallengeNavigator from '@/components/Challenge/ChallengeNavigator'
 import { Challenge } from '@/types'
 import { useUIStore } from '@/stores/useUIStore'
@@ -437,30 +436,6 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
           <div className="role-info">
             <h1>{role === 'interviewer' ? 'Entrevistador' : 'Candidato'}</h1>
           </div>
-          <div className="controls">
-            <button onClick={() => handleNavigate(currentChallengeIndex - 1)} disabled={currentChallengeIndex === 0}>
-              ← Anterior
-            </button>
-            <span className="progress">{currentChallengeIndex + 1} / {challenges.length}</span>
-            <button onClick={() => handleNavigate(currentChallengeIndex + 1)} disabled={currentChallengeIndex === challenges.length - 1}>
-              Próximo →
-            </button>
-          </div>
-          <div className="language-selector">
-            <select value={language} onChange={(e) => handleLanguageChange(e.target.value)}>
-              <option value="python">Python</option>
-              <option value="javascript">JavaScript</option>
-              <option value="typescript">TypeScript</option>
-              <option value="java">Java</option>
-              <option value="go">Go</option>
-              <option value="csharp">C#</option>
-            </select>
-          </div>
-          {showExecutionTerminal && (
-            <button onClick={() => handleExecute()} disabled={isExecuting} className="btn-execute">
-              {isExecuting ? 'Executando...' : 'Executar · 1 run'}
-            </button>
-          )}
         </div>
         <div className="main-content-vertical-split">
           <div className="vertical-split-grid">
@@ -481,18 +456,37 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
               )}
             </div>
             <div className="vertical-split-right">
-              <div className="vertical-split-challenge">
-                {currentChallenge && (
-                  <ChallengeView
-                    challenge={currentChallenge}
-                    sessionId={sessionId}
-                    onEvaluate={handleEvaluate}
-                    evaluating={evaluating}
-                  />
-                )}
-              </div>
-              {showExecutionTerminal && (
-                <div className="run-controls">
+              {currentChallenge ? (
+                <div className="exec-panel">
+                  <div className="exec-head">
+                    <h2 className="exec-title">{currentChallenge.title}</h2>
+                    <div className="exec-controls">
+                      <button className="btn-ghost" onClick={() => handleNavigate(currentChallengeIndex - 1)} disabled={currentChallengeIndex === 0}>
+                        ← Anterior
+                      </button>
+                      <span className="progress">{currentChallengeIndex + 1} / {challenges.length}</span>
+                      <button className="btn-ghost" onClick={() => handleNavigate(currentChallengeIndex + 1)} disabled={currentChallengeIndex === challenges.length - 1}>
+                        Próximo →
+                      </button>
+                      <select className="lang-select" value={language} onChange={(e) => handleLanguageChange(e.target.value)}>
+                        <option value="python">Python</option>
+                        <option value="javascript">JavaScript</option>
+                        <option value="typescript">TypeScript</option>
+                        <option value="java">Java</option>
+                        <option value="go">Go</option>
+                        <option value="csharp">C#</option>
+                      </select>
+                      {showExecutionTerminal && (
+                        <button className="btn-run" onClick={() => handleExecute()} disabled={isExecuting}>
+                          {isExecuting ? 'Executando…' : 'Executar · 1 run'}
+                        </button>
+                      )}
+                      <button className="btn-eval" onClick={handleEvaluate} disabled={evaluating}>
+                        {evaluating ? 'Avaliando…' : `Avaliar${evaluation ? ` · ${evaluation.length} casos` : ''}`}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="exec-desc">{currentChallenge.description}</p>
                   <div className="hint">Executar roda com o input abaixo · Avaliar roda a massa inteira.</div>
                   <label className="stdin-label">Input (stdin)</label>
                   <textarea className="stdin" value={stdin} onChange={(e) => setStdin(e.target.value)} rows={1} />
@@ -501,18 +495,24 @@ export const InterviewPage: React.FC<InterviewPageProps> = ({
                       <button key={i} className="chip" onClick={() => handleExecute(ex.input)}>{ex.input}</button>
                     ))}
                   </div>
-                  {runs.map((r, i) => (
-                    <div key={i} className="rtab">
-                      <span className={`badge ${r.ok ? '' : 'bad'}`}>{r.ok ? 'ok' : 'erro'}</span>
-                      <span className="io">in: {r.input} → {r.output || '(sem saída)'}</span>
-                    </div>
-                  ))}
+                  <div className="results">
+                    {runs.map((r, i) => (
+                      <div key={i} className="rtab">
+                        <span className={`badge ${r.ok ? '' : 'bad'}`}>{r.ok ? 'ok' : 'erro'}</span>
+                        <span className="io">in: {r.input} → {r.output || '(sem saída)'}</span>
+                      </div>
+                    ))}
+                  </div>
                   <div className="tag">Execução manual</div>
+                  {showExecutionTerminal && (
+                    <div className="term">
+                      <ExecutionTerminal logs={logs} isExecuting={isExecuting} />
+                    </div>
+                  )}
                 </div>
+              ) : (
+                <div className="editor-loading">Loading challenge...</div>
               )}
-              <div className="vertical-split-terminal">
-                {showExecutionTerminal && <ExecutionTerminal logs={logs} isExecuting={isExecuting} />}
-              </div>
 
               {/* Card de avaliação — último item da coluna direita (como no mockup) */}
               {evaluating && (
